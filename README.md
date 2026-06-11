@@ -23,9 +23,13 @@ The current release provides the SCP-TriCA inference code and a trained checkpoi
 
 ```text
 .
+|-- assets/
+|   `-- scp_trica_framework.png  # SCP-TriCA framework figure shown in README
+|-- model/
+|   |-- modelpt.z01              # split checkpoint archive
+|   `-- modelpt.zip              # split checkpoint archive entry
 |-- infer_csv.py              # CSV-based inference script
 |-- scp_trica_model.py        # SCP-TriCA model definition
-|-- scp_trica_best.pt         # trained SCP-TriCA checkpoint
 |-- requirements.txt          # minimal runtime dependencies
 `-- README.md
 ```
@@ -64,6 +68,22 @@ Main benchmark settings in the paper:
 
 ## Model Overview
 
+The framework figure should be uploaded to the following repository path:
+
+```text
+assets/scp_trica_framework.png
+```
+
+On GitHub, the corresponding file path is:
+
+```text
+https://github.com/ronglaiqian/UAMR-ShiftBench/blob/main/assets/scp_trica_framework.png
+```
+
+<p align="center">
+  <img src="assets/scp_trica_framework.png" width="900" alt="SCP-TriCA framework">
+</p>
+
 SCP-TriCA performs hierarchical fusion of heterogeneous signal representations:
 
 1. The STFT and cyclostationary branches extract 2D tokens with independent CNN-transformer encoders.
@@ -84,6 +104,23 @@ pip install -r requirements.txt
 ```
 
 If you need a CPU-only or different CUDA build of PyTorch, install the matching PyTorch package first, then install the remaining packages listed in `requirements.txt`. CUDA is used automatically when available; otherwise inference runs on CPU.
+
+## Checkpoint
+
+The trained checkpoint is provided as a split ZIP archive under:
+
+```text
+model/modelpt.z01
+model/modelpt.zip
+```
+
+Upload both files to GitHub. Before running inference, extract `model/modelpt.zip` with a ZIP tool that supports split archives, such as 7-Zip or WinRAR. The extracted checkpoint should be:
+
+```text
+model/scp_trica_best.pt
+```
+
+The raw `.pt` file is ignored by `.gitignore` because it is large. Keep it locally after extraction, but upload the split archive files.
 
 ## Input CSV Format
 
@@ -132,7 +169,7 @@ run:
 ```bash
 python infer_csv.py \
   --dataset-dir /path/to/dataset \
-  --checkpoint scp_trica_best.pt \
+  --checkpoint model/scp_trica_best.pt \
   --output-dir /path/to/run_dir
 ```
 
@@ -143,7 +180,7 @@ By default, this evaluates `D1 D2 D3 D4`.
 ```bash
 python infer_csv.py \
   --csv D1=/path/to/test_split.csv D2=/path/to/labels_D2_cyc.csv \
-  --checkpoint scp_trica_best.pt \
+  --checkpoint model/scp_trica_best.pt \
   --output-dir /path/to/run_dir
 ```
 
@@ -157,7 +194,7 @@ Common arguments:
 
 | Argument | Description |
 | --- | --- |
-| `--checkpoint` | checkpoint path, default: `scp_trica_best.pt` |
+| `--checkpoint` | checkpoint path, default: `model/scp_trica_best.pt` |
 | `--dataset-dir` | directory containing the default D1-D4 CSV files |
 | `--csv` | explicit CSV paths or `NAME=path` pairs |
 | `--datasets` | subset names to run when using `--dataset-dir` |
