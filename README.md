@@ -1,95 +1,182 @@
 # UAMR-ShiftBench
 
-Official repository for **Underwater Acoustic Modulation Recognition Under Distribution Shift: A Tri-Modal Cross-Attention Framework and Unified Benchmark**.
+Official repository for **UAMR-ShiftBench** and **SCP-TriCA**, accompanying the paper currently submitted to **IEEE Transactions on Image Processing (TIP)**:
 
-This project provides the official implementation of **SCP-TriCA** and the evaluation protocol for **UAMR-ShiftBench**, a unified benchmark for robust underwater acoustic modulation recognition under distribution shift.
+> Heterogeneous 2D/1D Signal Representation Fusion for Underwater Acoustic Modulation Recognition Under Distribution Shift
 
-## Status
+UAMR-ShiftBench is a benchmark for underwater acoustic modulation recognition under distribution shift. It covers in-distribution testing, low-SNR shift, unseen propagation environments, unseen communication parameters, and measured sea-trial evaluation under a unified seven-class protocol.
 
-This repository is currently under preparation.
+SCP-TriCA is a tri-modal cross-attention model that fuses:
 
-The code, model checkpoints, benchmark split information, and usage instructions will be released after the paper review process, subject to the publication and data-release policy.
+- STFT time-frequency maps
+- cyclostationary maps
+- P2/P4 second- and fourth-order power spectra
 
-## Overview
+The current release provides the SCP-TriCA inference code and a trained checkpoint. The dataset, preprocessing code, training code, and additional benchmark assets will be released after the related paper/data release process is completed.
 
-Underwater acoustic modulation recognition is challenging in practical deployment because models trained under controlled simulation settings often face distribution shifts caused by noise, propagation environments, communication parameters, and simulation-to-real mismatch.
+## News
 
-UAMR-ShiftBench is designed to evaluate these challenges under a unified protocol. It includes:
+- Initial public release: inference code, model definition, and trained SCP-TriCA checkpoint.
+- Dataset release: coming later.
 
-- In-distribution evaluation
-- Low-SNR evaluation
-- Unseen-environment evaluation
-- Unseen-communication-parameter evaluation
-- Measured sea-trial evaluation
-
-The proposed model, **SCP-TriCA**, is a tri-modal cross-attention framework that integrates:
-
-- STFT time-frequency representations
-- Cyclostationary representations
-- P2/P4 higher-order statistical features
-
-SCP-TriCA uses a hierarchical fusion strategy that first combines the two 2D modalities through bidirectional cross-attention and then injects the statistical modality through a sample-adaptive gate.
-
-## Planned Release
-
-The repository will be organized as follows:
+## Repository Contents
 
 ```text
-UAMR-ShiftBench/
-├── configs/              # Experiment and benchmark configuration files
-├── data/                 # Dataset preparation and split metadata
-├── models/               # SCP-TriCA and baseline model definitions
-├── scripts/              # Training, evaluation, and preprocessing scripts
-├── tools/                # Utility scripts for analysis and visualization
-├── checkpoints/          # Pretrained model checkpoints, if released
-└── README.md
+.
+|-- infer_csv.py              # CSV-based inference script
+|-- scp_trica_model.py        # SCP-TriCA model definition
+|-- scp_trica_best.pt         # trained SCP-TriCA checkpoint
+|-- requirements.txt          # minimal runtime dependencies
+`-- README.md
 ```
 
-## Benchmark
+## Benchmark Overview
 
-UAMR-ShiftBench evaluates seven representative underwater acoustic waveform classes under a matched protocol. The benchmark is intended to support systematic comparison across different types of distribution shift rather than reporting only matched-condition accuracy.
+The label space contains seven waveform classes:
 
-Detailed dataset preparation instructions and evaluation scripts will be provided in the public release.
+| Label | Class |
+| ---: | --- |
+| 0 | 2FSK |
+| 1 | 4FSK |
+| 2 | BPSK |
+| 3 | QPSK |
+| 4 | OFDM |
+| 5 | CW |
+| 6 | LFM |
 
-## Method
+The benchmark protocol includes:
 
-SCP-TriCA is designed to improve robustness by exploiting complementary information from three modalities:
+| Split | Meaning |
+| --- | --- |
+| D1 | in-distribution test set |
+| D2 | low-SNR test set |
+| D3 | unseen-environment test set |
+| D4 | unseen-communication-parameter test set |
+| Sea-trial | measured shallow-water data collected in March and November |
 
-- The STFT modality captures time-frequency energy structure and transient morphology.
-- The cyclostationary modality emphasizes modulation-induced periodicity.
-- The P2/P4 modality provides higher-order statistical cues that can remain discriminative when 2D representations are distorted.
+Main benchmark settings in the paper:
 
-The model uses a two-stage fusion design:
+- Sampling rate: 128 kHz
+- Signal duration: about 3 s; SCP-TriCA uses 1 s segments
+- Frequency coverage: 0.8 to 25 kHz
+- Simulated distribution shifts: low SNR, unseen environment, unseen communication parameters
+- Measured sea-trial subsets: March and November shallow-water recordings in the South China Sea
 
-1. Bidirectional cross-attention between STFT and cyclostationary features.
-2. Sample-adaptive gated refinement using P2/P4 statistical features.
+## Model Overview
 
-## Results
+SCP-TriCA performs hierarchical fusion of heterogeneous signal representations:
 
-On UAMR-ShiftBench, SCP-TriCA achieves strong performance under both simulated distribution shifts and measured sea-trial conditions.
+1. The STFT and cyclostationary branches extract 2D tokens with independent CNN-transformer encoders.
+2. The two 2D branches exchange information through bidirectional cls-guided cross-attention.
+3. The fused 2D representation queries the P2/P4 token sequence.
+4. A sample-adaptive selective gate controls how much P2/P4 statistical evidence is injected before classification.
 
-Detailed tables, pretrained checkpoints, and reproduction scripts will be released with the public version of this repository.
+The inference model is implemented in `scp_trica_model.py` as `Stage2SelectiveGateClassifier`.
 
-## Citation
+## Installation
 
-If you find this project useful, please cite our paper:
+The runtime dependencies were identified from the code imports and pinned from the local `SigTypeClassify` environment. The tested environment uses Python 3.10.18 and PyTorch 2.8.0 with CUDA 12.8.
 
-```bibtex
-@article{uamrshiftbench2026,
-  title   = {Underwater Acoustic Modulation Recognition Under Distribution Shift: A Tri-Modal Cross-Attention Framework and Unified Benchmark},
-  author  = {First Author},
-  journal = {Pattern Recognition},
-  year    = {2026}
-}
+Create a Python environment and install the requirements:
+
+```bash
+pip install -r requirements.txt
 ```
 
-The citation information will be updated after publication.
+If you need a CPU-only or different CUDA build of PyTorch, install the matching PyTorch package first, then install the remaining packages listed in `requirements.txt`. CUDA is used automatically when available; otherwise inference runs on CPU.
+
+## Input CSV Format
+
+Inference is driven by CSV manifest files. Each row represents one sample and must contain the following columns:
+
+| Column | Description |
+| --- | --- |
+| `stft_224_path` | path to a 224 x 224 STFT feature file (`.npy` or `.mat`) |
+| `p2_1024_path` | path to a 1024-point P2 feature file (`.npy` or `.mat`) |
+| `p4_1024_path` | path to a 1024-point P4 feature file (`.npy` or `.mat`) |
+| `feat_mat` | path to a `.mat` file containing the cyclostationary feature array `feat5` |
+| `label` | integer class label from 0 to 6 |
+
+Optional columns are used only for reporting:
+
+| Column | Description |
+| --- | --- |
+| `class_name` | class name string |
+| `SNR` or `snr` | signal-to-noise ratio metadata, if available |
+| `filename` or `stem` | sample identifier |
+| `mat_path` | original waveform or metadata path |
+
+Feature conventions:
+
+- STFT input must be a 224 x 224 array.
+- Cyclostationary input is loaded from `feat5` in `feat_mat`.
+- `feat5` may have shape `(5, 224, 224)` or `(224, 224, 5)`.
+- The default cyclostationary index is `3`, corresponding to `Img224` in the current preprocessing convention.
+- P2 and P4 inputs must each be 1024-point vectors.
+
+## Run Inference
+
+### Option 1: use a dataset directory
+
+If a directory contains the default CSV files:
+
+```text
+test_split.csv
+labels_D2_cyc.csv
+labels_D3_cyc.csv
+labels_D4_cyc.csv
+```
+
+run:
+
+```bash
+python infer_csv.py \
+  --dataset-dir /path/to/dataset \
+  --checkpoint scp_trica_best.pt \
+  --output-dir /path/to/run_dir
+```
+
+By default, this evaluates `D1 D2 D3 D4`.
+
+### Option 2: pass CSV files explicitly
+
+```bash
+python infer_csv.py \
+  --csv D1=/path/to/test_split.csv D2=/path/to/labels_D2_cyc.csv \
+  --checkpoint scp_trica_best.pt \
+  --output-dir /path/to/run_dir
+```
+
+Useful options:
+
+```bash
+python infer_csv.py --help
+```
+
+Common arguments:
+
+| Argument | Description |
+| --- | --- |
+| `--checkpoint` | checkpoint path, default: `scp_trica_best.pt` |
+| `--dataset-dir` | directory containing the default D1-D4 CSV files |
+| `--csv` | explicit CSV paths or `NAME=path` pairs |
+| `--datasets` | subset names to run when using `--dataset-dir` |
+| `--output-dir` | output directory |
+| `--batch-size` | inference batch size |
+| `--device` | `cuda`, `cpu`, or another PyTorch device string |
+| `--path-root` | optional root used to resolve relative feature paths in CSV files |
+| `--cyc-index` | index inside `feat5` for the cyclostationary image, default: `3` |
+
+## Data Release
+
+The dataset is not included in this initial release. We plan to release the benchmark data, preprocessing utilities, and additional documentation after the related paper/data release process is completed.
+
+Until then, this repository is intended to provide:
+
+- the public SCP-TriCA model implementation
+- the trained checkpoint
+- the exact inference interface used for CSV-based benchmark evaluation
 
 ## License
 
-The license will be specified before the public release.
-
-## Contact
-
-For questions about this project, please open an issue after the repository becomes public.
-
+The license will be added before the full public release. Redistribution of the checkpoint or derived assets is not permitted until a license is provided.

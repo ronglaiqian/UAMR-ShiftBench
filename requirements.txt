@@ -1,0 +1,9 @@
+# Minimal runtime dependencies for SCP-TriCA inference.
+
+--extra-index-url https://download.pytorch.org/whl/cu128
+torch==2.8.0+cu128
+numpy==2.1.2
+pandas==2.3.1
+scipy==1.15.3
+h5py==3.16.0
+matplotlib==3.10.5
