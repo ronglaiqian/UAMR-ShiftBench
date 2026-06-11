@@ -68,18 +68,6 @@ Main benchmark settings in the paper:
 
 ## Model Overview
 
-The framework figure should be uploaded to the following repository path:
-
-```text
-assets/scp_trica_framework.png
-```
-
-On GitHub, the corresponding file path is:
-
-```text
-https://github.com/ronglaiqian/UAMR-ShiftBench/blob/main/assets/scp_trica_framework.png
-```
-
 <p align="center">
   <img src="assets/scp_trica_framework.png" width="900" alt="SCP-TriCA framework">
 </p>
@@ -114,13 +102,13 @@ model/modelpt.z01
 model/modelpt.zip
 ```
 
-Upload both files to GitHub. Before running inference, extract `model/modelpt.zip` with a ZIP tool that supports split archives, such as 7-Zip or WinRAR. The extracted checkpoint should be:
+Both archive parts are required. Before running inference, extract `model/modelpt.zip` with a ZIP tool that supports split archives, such as 7-Zip or WinRAR. The extracted checkpoint should be:
 
 ```text
 model/scp_trica_best.pt
 ```
 
-The raw `.pt` file is ignored by `.gitignore` because it is large. Keep it locally after extraction, but upload the split archive files.
+The raw `.pt` file is not tracked directly because it is large; it is reconstructed locally from the split archive.
 
 ## Input CSV Format
 
