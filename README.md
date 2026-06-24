@@ -30,8 +30,6 @@ The current release provides the SCP-TriCA inference code and a trained checkpoi
 |-- model/
 |   |-- modelpt.z01              # split checkpoint archive
 |   `-- modelpt.zip              # split checkpoint archive entry
-|-- tools/
-|   `-- prepare_public_dataset.py  # local data release preparation helper
 |-- infer_csv.py              # CSV-based inference script
 |-- scp_trica_model.py        # SCP-TriCA model definition
 |-- requirements.txt          # minimal runtime dependencies
