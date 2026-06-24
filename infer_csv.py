@@ -26,23 +26,38 @@ import matplotlib.pyplot as plt  # noqa: E402
 
 CLASS_NAMES = ["2FSK", "4FSK", "BPSK", "QPSK", "OFDM", "CW", "LFM"]
 DEFAULT_CSV_NAMES = {
-    "D1": "test_split.csv",
-    "D2": "labels_D2_cyc.csv",
-    "D3": "labels_D3_cyc.csv",
-    "D4": "labels_D4_cyc.csv",
+    "D1": "labels_D1_test.csv",
+    "D1_train": "labels_D1_train.csv",
+    "D1_val": "labels_D1_val.csv",
+    "D1_test": "labels_D1_test.csv",
+    "D2": "labels_D2.csv",
+    "D3": "labels_D3.csv",
+    "D4": "labels_D4.csv",
+    "D5": "labels_D5.csv",
+    "D6": "labels_D6.csv",
 }
+BALANCED_SNR_DATASETS = {"D3", "D4"}
+BALANCED_SNR_RANGES = (
+    ("neg8_0", -8.0, 0.0, True, False),
+    ("0_20", 0.0, 20.0, True, True),
+)
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="SCP-TriCA CSV inference.")
-    parser.add_argument("--checkpoint", type=Path, default=Path(__file__).with_name("scp_trica_best.pt"))
-    parser.add_argument("--dataset-dir", type=Path, default=None, help="Directory containing D1-D4 CSV files.")
+    parser.add_argument("--checkpoint", type=Path, default=Path(__file__).with_name("model") / "scp_trica_best.pt")
+    parser.add_argument("--dataset-dir", type=Path, default=None, help="Directory containing public CSV manifests.")
     parser.add_argument("--csv", nargs="*", default=None, help="CSV paths, or NAME=path pairs such as D1=labels.csv.")
     parser.add_argument("--datasets", nargs="+", default=["D1", "D2", "D3", "D4"])
     parser.add_argument("--output-dir", type=Path, default=Path("scp_trica_outputs"))
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--num-workers", type=int, default=0)
-    parser.add_argument("--cyc-index", type=int, default=3, help="Index inside feat5 for cyclic image: 3=Img224, 4=ImgHalf224.")
+    parser.add_argument(
+        "--cyc-index",
+        type=int,
+        default=3,
+        help="Legacy feat5 index used only when CSV has feat_mat but no cyc_path.",
+    )
     parser.add_argument("--path-root", type=Path, default=None, help="Optional root for relative feature paths in CSV.")
     parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu")
     return parser.parse_args()
@@ -211,8 +226,10 @@ class CsvFeatureDataset(Dataset):
         self.path_root = path_root
         self.df = pd.read_csv(csv_path, encoding="utf-8", engine="python")
         self.df.columns = [str(col).strip() for col in self.df.columns]
-        required = ["stft_224_path", "p2_1024_path", "p4_1024_path", "feat_mat", "label"]
+        required = ["stft_224_path", "p2_1024_path", "p4_1024_path", "label"]
         missing = [col for col in required if col not in self.df.columns]
+        if "cyc_path" not in self.df.columns and "feat_mat" not in self.df.columns:
+            missing.append("cyc_path or feat_mat")
         if missing:
             raise ValueError(f"{csv_path} missing required columns: {missing}")
 
@@ -224,10 +241,21 @@ class CsvFeatureDataset(Dataset):
         stft_path = resolve_path(row["stft_224_path"], self.csv_dir, self.path_root)
         p2_path = resolve_path(row["p2_1024_path"], self.csv_dir, self.path_root)
         p4_path = resolve_path(row["p4_1024_path"], self.csv_dir, self.path_root)
-        feat_path = resolve_path(row["feat_mat"], self.csv_dir, self.path_root)
+        use_cyc_path = False
+        cyc_path = ""
+        if "cyc_path" in row.index:
+            use_cyc_path = bool(clean_path(row["cyc_path"]))
+            if use_cyc_path:
+                cyc_path = resolve_path(row["cyc_path"], self.csv_dir, self.path_root)
+        if not cyc_path:
+            cyc_path = resolve_path(row["feat_mat"], self.csv_dir, self.path_root)
+        if use_cyc_path:
+            cyc = load_224_image(cyc_path)
+        else:
+            cyc = load_cyc_from_feat_mat(cyc_path, self.cyc_index)
         return {
             "stft": torch.from_numpy(load_224_image(stft_path)).unsqueeze(0).float(),
-            "cyc": torch.from_numpy(load_cyc_from_feat_mat(feat_path, self.cyc_index)).unsqueeze(0).float(),
+            "cyc": torch.from_numpy(cyc).unsqueeze(0).float(),
             "p2": torch.from_numpy(load_1024_vector(p2_path, ["p2_1024", "p2", "data"])).float(),
             "p4": torch.from_numpy(load_1024_vector(p4_path, ["p4_1024", "p4", "data"])).float(),
             "label": torch.tensor(int(row["label"]), dtype=torch.long),
@@ -285,6 +313,32 @@ def confusion_matrix(y_true: Sequence[int], y_pred: Sequence[int], num_classes: 
     return matrix
 
 
+def needs_balanced_snr_accuracy(csv_name: str) -> bool:
+    return str(csv_name).upper() in BALANCED_SNR_DATASETS
+
+
+def balanced_snr_accuracy(rows: Sequence[Dict[str, object]]) -> Dict[str, object]:
+    stats: Dict[str, object] = {}
+    range_accuracies: List[float] = []
+    for range_name, snr_min, snr_max, include_min, include_max in BALANCED_SNR_RANGES:
+        range_rows = []
+        for row in rows:
+            snr = safe_float(row.get("snr"))
+            lower_ok = snr_min <= snr if include_min else snr_min < snr
+            upper_ok = snr <= snr_max if include_max else snr < snr_max
+            if not math.isnan(snr) and lower_ok and upper_ok:
+                range_rows.append(row)
+        samples = len(range_rows)
+        correct = int(sum(int(row["correct"]) for row in range_rows))
+        accuracy = correct / samples if samples else float("nan")
+        stats[f"samples_{range_name}"] = samples
+        stats[f"correct_{range_name}"] = correct
+        stats[f"accuracy_{range_name}"] = accuracy
+        range_accuracies.append(accuracy)
+    stats["accuracy"] = sum(range_accuracies) / len(range_accuracies)
+    return stats
+
+
 @torch.no_grad()
 def evaluate_csv(
     model: nn.Module,
@@ -340,8 +394,8 @@ def evaluate_csv(
                 "correct": int(true_i == pred_i),
                 "snr": safe_float(meta.get("SNR", meta.get("snr", np.nan))),
                 "class_name": str(meta.get("class_name", "")),
-                "filename": str(meta.get("filename", meta.get("stem", ""))),
-                "mat_path": str(meta.get("mat_path", "")),
+                "filename": str(meta.get("public_stem", meta.get("filename", meta.get("stem", "")))),
+                "mat_path": str(meta.get("signal_path", meta.get("mat_path", ""))),
             }
             for cls_idx, cls_name in enumerate(class_names):
                 row[f"prob_{cls_idx}_{cls_name}"] = float(probs_np[i, cls_idx])
@@ -357,15 +411,19 @@ def evaluate_csv(
     out_dir = args.output_dir
     pd.DataFrame(rows).to_csv(out_dir / f"predictions_{csv_name}.csv", index=False, encoding="utf-8-sig")
     pd.DataFrame(matrix, index=class_names, columns=class_names).to_csv(out_dir / f"confusion_{csv_name}.csv", encoding="utf-8-sig")
-    return {
+    result = {
         "dataset": csv_name,
         "csv_path": str(csv_path),
         "samples": total,
         "correct": correct,
+        "sample_accuracy": correct / max(total, 1),
         "accuracy": correct / max(total, 1),
         "loss": loss_sum / max(total, 1),
         "rows": rows,
     }
+    if needs_balanced_snr_accuracy(csv_name):
+        result.update(balanced_snr_accuracy(rows))
+    return result
 
 
 def save_snr_curve(all_rows: Sequence[Dict[str, object]], output_dir: Path) -> None:
@@ -398,6 +456,24 @@ def save_snr_curve(all_rows: Sequence[Dict[str, object]], output_dir: Path) -> N
     plt.close()
 
 
+def save_paper_summary(summary: pd.DataFrame, output_dir: Path) -> None:
+    row: Dict[str, object] = {}
+    for dataset_name in ["D1", "D2"]:
+        match = summary[summary["dataset"].astype(str).str.upper() == dataset_name]
+        if not match.empty:
+            row[f"{dataset_name}_accuracy"] = float(match.iloc[0]["accuracy"])
+    for dataset_name in ["D3", "D4"]:
+        match = summary[summary["dataset"].astype(str).str.upper() == dataset_name]
+        if match.empty:
+            continue
+        item = match.iloc[0]
+        row[f"{dataset_name}_accuracy_neg8_0"] = float(item["accuracy_neg8_0"])
+        row[f"{dataset_name}_accuracy_0_20"] = float(item["accuracy_0_20"])
+        row[f"{dataset_name}_accuracy"] = float(item["accuracy"])
+    if row:
+        pd.DataFrame([row]).to_csv(output_dir / "summary_paper.csv", index=False, encoding="utf-8-sig")
+
+
 def main() -> None:
     args = parse_args()
     args.output_dir.mkdir(parents=True, exist_ok=True)
@@ -422,8 +498,11 @@ def main() -> None:
 
     summary = pd.DataFrame(summary_rows)
     summary.to_csv(args.output_dir / "summary.csv", index=False, encoding="utf-8-sig")
+    save_paper_summary(summary, args.output_dir)
     save_snr_curve(all_prediction_rows, args.output_dir)
     print(f"summary   : {args.output_dir / 'summary.csv'}")
+    if (args.output_dir / "summary_paper.csv").is_file():
+        print(f"paper sum : {args.output_dir / 'summary_paper.csv'}")
     if (args.output_dir / "snr_accuracy.png").is_file():
         print(f"snr curve : {args.output_dir / 'snr_accuracy.png'}")
 
