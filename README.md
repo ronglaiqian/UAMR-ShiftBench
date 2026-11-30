@@ -1,6 +1,6 @@
 # UAMR-ShiftBench
 
-Official repository for **UAMR-ShiftBench** and **SCP-TriCA**, accompanying the paper currently submitted to **IEEE Transactions on Image Processing (TIP)**:
+Official repository for **UAMR-ShiftBench** and **SCP-TriCA**, accompanying the paper:
 
 > Heterogeneous 2D/1D Signal Representation Fusion for Underwater Acoustic Modulation Recognition Under Distribution Shift
 
